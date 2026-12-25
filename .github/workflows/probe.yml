@@ -5,10 +5,10 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: curl x api endpoints
-        run: |
-          for u in "https://x.com/i/api/1.1/account/settings.json" "https://api.x.com/2/users/me" "https://abs.twimg.com/favicon.ico" "https://api.fxtwitter.com/2/profile/OpenAI"; do
-            echo "--- $u"
-            curl -sS -m 15 -o /tmp/out.txt -w 'HTTP %{http_code} %{size_download}B\n' -A 'Mozilla/5.0' "$u" || true
-            head -c 200 /tmp/out.txt; echo
-          done
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: node probe.mjs
+        env:
+          X_STORAGE_STATE: ${{ secrets.X_STORAGE_STATE }}
