@@ -1,0 +1,6 @@
+node_modules/
+summaries.json
+last_push.json
+*.log
+x_storage_state.json
+.env

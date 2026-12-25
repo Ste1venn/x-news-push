@@ -1,0 +1,40 @@
+name: x-news-push
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: x-news
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/cache@v4
+        with:
+          path: summaries.json
+          key: x-news-summaries-${{ github.run_id }}
+          restore-keys: |
+            x-news-summaries-
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Scrape, summarize, push
+        run: node push_x_news.mjs
+        env:
+          X_STORAGE_STATE: ${{ secrets.X_STORAGE_STATE }}
+          ORBIPIN_WEBHOOK_URL: ${{ secrets.ORBIPIN_WEBHOOK_URL }}
+          FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
+          FIREWORKS_MODEL: accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast

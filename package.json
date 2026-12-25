@@ -1,0 +1,13 @@
+{
+  "name": "x-news-push",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Scrape X following timeline via logged-in session, summarize with Fireworks, push to OrbiPin",
+  "scripts": {
+    "start": "node push_x_news.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.56.0"
+  }
+}
