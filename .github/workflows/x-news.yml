@@ -29,11 +29,14 @@ jobs:
             x-news-summaries-
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium and xvfb
+        run: |
+          npx playwright install --with-deps chromium
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
       - name: Scrape, summarize, push
-        run: node push_x_news.mjs
+        run: xvfb-run -a --server-args="-screen 0 1280x1400x24" node push_x_news.mjs
         env:
+          HEADLESS: "0"
           X_STORAGE_STATE: ${{ secrets.X_STORAGE_STATE }}
           ORBIPIN_WEBHOOK_URL: ${{ secrets.ORBIPIN_WEBHOOK_URL }}
           FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}

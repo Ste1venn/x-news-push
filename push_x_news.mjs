@@ -1,5 +1,8 @@
-import { chromium } from 'playwright';
+import { chromium } from 'playwright-extra';
+import stealth from 'puppeteer-extra-plugin-stealth';
 import fs from 'node:fs';
+
+chromium.use(stealth());
 
 const WEBHOOK = process.env.ORBIPIN_WEBHOOK_URL || '';
 const FW_KEY = process.env.FIREWORKS_API_KEY || '';
@@ -44,12 +47,23 @@ function parseTime(txt, nowMs) {
   return nowMs;
 }
 
+async function waitChallenge(page, maxMs = 30000) {
+  const start = Date.now();
+  while (Date.now() - start < maxMs) {
+    const t = await page.title().catch(() => '');
+    const body = await page.evaluate(() => (document.body ? document.body.innerText.slice(0, 200) : '')).catch(() => '');
+    if (!/请稍候|安全验证|Just a moment|Attention Required|Verifying you are human/i.test(t + ' ' + body)) return;
+    await page.waitForTimeout(2000);
+  }
+}
+
 async function scrape() {
   const state = JSON.parse(STORAGE);
+  const headless = process.env.HEADLESS !== '0';
   const browser = await chromium.launch({
-    headless: true,
+    headless,
     channel: 'chromium',
-    args: ['--disable-blink-features=AutomationControlled'],
+    args: ['--disable-blink-features=AutomationControlled', '--no-sandbox'],
   });
   try {
     const ctx = await browser.newContext({
@@ -57,11 +71,12 @@ async function scrape() {
       viewport: { width: 1280, height: 1400 },
       locale: 'zh-CN',
       timezoneId: 'Asia/Shanghai',
-      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     });
     const page = await ctx.newPage();
     const resp = await page.goto('https://x.com/home', { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await page.waitForTimeout(6000);
+    await waitChallenge(page);
+    await page.waitForTimeout(4000);
     const url = page.url();
     log('page', resp ? resp.status() : 0, url, JSON.stringify((await page.title()).slice(0, 60)), 'articles:', await page.evaluate(() => document.querySelectorAll('article').length));
     if (/login|i\/flow/i.test(url)) throw new Error('x_login_required: ' + url);
