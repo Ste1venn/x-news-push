@@ -1,8 +1,6 @@
 name: x-news-push
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch: {}
 
 permissions:
