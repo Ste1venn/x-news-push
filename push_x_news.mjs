@@ -1,159 +1,94 @@
-import { chromium } from 'playwright-extra';
-import stealth from 'puppeteer-extra-plugin-stealth';
 import fs from 'node:fs';
-
-chromium.use(stealth());
 
 const WEBHOOK = process.env.ORBIPIN_WEBHOOK_URL || '';
 const FW_KEY = process.env.FIREWORKS_API_KEY || '';
 const FW_MODEL = process.env.FIREWORKS_MODEL || 'accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast';
 const STORAGE = process.env.X_STORAGE_STATE || '';
 const CACHE_FILE = process.env.SUMMARY_CACHE || 'summaries.json';
-const TAB = process.env.X_TAB || '正在关注';
+const BODY_FILE = process.env.X_GRAPHQL_BODY || new URL('./home_latest_body.json', import.meta.url).pathname;
 
+const BEARER = 'AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const clean = (s, n = 600) =>
   String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 
-function parseTime(txt, nowMs) {
-  const t = String(txt || '').trim();
-  if (!t) return nowMs;
-  if (/^(刚刚|now)$/i.test(t)) return nowMs;
-  let m = t.match(/^(\d+)\s*(秒|分钟|小时|天|周)$/);
-  if (m) {
-    const mult = { 秒: 1000, 分钟: 60000, 小时: 3600000, 天: 86400000, 周: 7 * 86400000 }[m[2]];
-    return nowMs - Number(m[1]) * mult;
-  }
-  m = t.match(/^(\d+)\s*(s|m|h|d)$/i);
-  if (m) {
-    const mult = { s: 1000, m: 60000, h: 3600000, d: 86400000 }[m[2].toLowerCase()];
-    return nowMs - Number(m[1]) * mult;
-  }
-  m = t.match(/^(\d+)月(\d+)日$/);
-  if (m) {
-    const now = new Date(nowMs);
-    const d = new Date(now.getFullYear(), Number(m[1]) - 1, Number(m[2]));
-    if (d.getTime() > nowMs) d.setFullYear(now.getFullYear() - 1);
-    return d.getTime();
-  }
-  const months = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
-  m = t.match(/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d+)$/);
-  if (m) {
-    const now = new Date(nowMs);
-    const d = new Date(now.getFullYear(), months[m[1]], Number(m[2]));
-    if (d.getTime() > nowMs) d.setFullYear(now.getFullYear() - 1);
-    return d.getTime();
-  }
-  return nowMs;
+function buildCookie(storage) {
+  const cookies = (storage.cookies || []).filter((c) => c.domain === '.x.com' || c.domain === 'x.com');
+  const cookie = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+  const ct0 = cookies.find((c) => c.name === 'ct0')?.value || '';
+  return { cookie, ct0 };
 }
 
-async function waitChallenge(page, maxMs = 30000) {
-  const start = Date.now();
-  while (Date.now() - start < maxMs) {
-    const t = await page.title().catch(() => '');
-    const body = await page.evaluate(() => (document.body ? document.body.innerText.slice(0, 200) : '')).catch(() => '');
-    if (!/请稍候|安全验证|Just a moment|Attention Required|Verifying you are human/i.test(t + ' ' + body)) return;
-    await page.waitForTimeout(2000);
-  }
-}
-
-async function scrape() {
-  const state = JSON.parse(STORAGE);
-  const headless = process.env.HEADLESS !== '0';
-  const browser = await chromium.launch({
-    headless,
-    channel: 'chromium',
-    args: ['--disable-blink-features=AutomationControlled', '--no-sandbox'],
-  });
-  try {
-    const ctx = await browser.newContext({
-      storageState: state,
-      viewport: { width: 1280, height: 1400 },
-      locale: 'zh-CN',
-      timezoneId: 'Asia/Shanghai',
-      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-    });
-    const page = await ctx.newPage();
-    const resp = await page.goto('https://x.com/home', { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await waitChallenge(page);
-    await page.waitForTimeout(4000);
-    const url = page.url();
-    log('page', resp ? resp.status() : 0, url, JSON.stringify((await page.title()).slice(0, 60)), 'articles:', await page.evaluate(() => document.querySelectorAll('article').length));
-    if (/login|i\/flow/i.test(url)) throw new Error('x_login_required: ' + url);
-    await page.evaluate((tabName) => {
-      const tab = [...document.querySelectorAll('[role="tab"]')].find((e) => e.innerText.trim() === tabName);
-      if (tab) tab.click();
-    }, TAB);
+async function fetchTimeline(storage) {
+  const { cookie, ct0 } = buildCookie(storage);
+  const req = JSON.parse(fs.readFileSync(BODY_FILE, 'utf8'));
+  const headers = {
+    authorization: 'Bearer ' + BEARER,
+    'x-csrf-token': ct0,
+    'content-type': 'application/json',
+    'x-twitter-active-user': 'yes',
+    'x-twitter-auth-type': 'OAuth2Session',
+    'x-twitter-client-language': 'zh-cn',
+    referer: 'https://x.com/',
+    'accept-language': 'zh-CN',
+    timezone: 'Asia/Shanghai',
+    'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    cookie,
+  };
+  let lastErr = '';
+  for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      await page.waitForSelector('article', { timeout: 15000 });
-    } catch {}
-    await page.waitForTimeout(3000);
-    const postArticles = await page.evaluate(() => document.querySelectorAll('article').length);
-    if (!postArticles) {
-      const body = (await page.evaluate(() => document.body.innerText || '')).replace(/\s+/g, ' ').slice(0, 300);
-      log('no articles after tab click; body:', body);
+      const res = await fetch(req.url, { method: 'POST', headers, body: req.body, redirect: 'manual' });
+      const txt = await res.text();
+      if (res.status === 200 && txt.includes('ranked_following')) {
+        return JSON.parse(txt);
+      }
+      lastErr = `status ${res.status} len ${txt.length} ${txt.slice(0, 160)}`;
+      log('graphql attempt', attempt, 'failed:', lastErr);
+    } catch (e) {
+      lastErr = String(e).slice(0, 200);
+      log('graphql attempt', attempt, 'error:', lastErr);
     }
-    const collect = () =>
-      page.evaluate(() => {
-        const out = [];
-        for (const art of document.querySelectorAll('article')) {
-          const link = art.querySelector('a[href*="/status/"]');
-          const href = link ? link.getAttribute('href') : '';
-          const m = href.match(/\/status\/(\d+)/);
-          if (!m) continue;
-          const lines = art.innerText.split('\n').map((s) => s.trim()).filter(Boolean);
-          const hi = lines.findIndex((s) => s.startsWith('@'));
-          if (hi < 0) continue;
-          const handle = lines[hi];
-          let author = hi > 0 ? lines[hi - 1] : '';
-          if (/已转帖|reposted/i.test(author)) author = handle;
-          const timeText = lines[hi + 1] || '';
-          const dirs = [...art.querySelectorAll('[dir="auto"]')].map((e) => e.innerText.trim()).filter(Boolean);
-          const text = dirs.slice().sort((a, b) => b.length - a.length)[0] || '';
-          out.push({
-            id: m[1],
-            url: 'https://x.com' + href.split('?')[0],
-            author,
-            handle,
-            timeText,
-            text,
-            isAd: /^(广告|Promoted)$/i.test(timeText) || lines.includes('广告'),
-          });
-        }
-        return out;
-      });
-    const map = new Map();
-    const add = (arr) => {
-      for (const x of arr) if (x.id && !map.has(x.id)) map.set(x.id, x);
-    };
-    add(await collect());
-    for (let i = 0; i < 3; i++) {
-      await page.evaluate(() => window.scrollBy(0, 1800));
-      await page.waitForTimeout(2500);
-      add(await collect());
-    }
-    return [...map.values()];
-  } finally {
-    await browser.close();
+    if (attempt < 3) await new Promise((r) => setTimeout(r, 3000));
   }
+  throw new Error('graphql failed: ' + lastErr);
 }
 
-function buildItems(raw, nowMs) {
+function parseTimeline(j) {
+  const instr = j?.data?.home?.home_timeline_urt?.instructions || [];
+  const entries = instr.flatMap((i) => i.entries || []);
+  const out = [];
+  for (const e of entries) {
+    const ic = e?.content?.itemContent;
+    if (!ic || ic.__typename !== 'TimelineTweet') continue;
+    if (e.content.promotedMetadata || ic.promotedMetadata) continue;
+    const raw = ic.tweet_results?.result;
+    if (!raw || raw.__typename === 'TweetTombstone' || raw.__typename === 'TweetUnavailable') continue;
+    const t = raw.__typename === 'TweetWithVisibilityResults' ? raw.tweet : raw;
+    if (!t || !t.details) continue;
+    const u = t.core?.user_results?.result?.core || {};
+    const screen = clean(u.screen_name, 40);
+    const id = clean(t.rest_id || '', 40);
+    if (!screen || !id) continue;
+    const text = clean(t.details.full_text || '', 600);
+    if (text.length < 6) continue;
+    const at = Number(t.details.created_at_ms) || 0;
+    out.push({
+      id,
+      author: clean(u.name || screen, 80),
+      handle: '@' + screen,
+      text,
+      url: `https://x.com/${screen}/status/${id}`,
+      at,
+    });
+  }
+  // dedupe by id, newest first
   const seen = new Set();
   const items = [];
-  for (const x of raw) {
-    if (x.isAd) continue;
-    const id = clean(x.id, 40);
-    const url = String(x.url || '');
-    if (!id || !/^https:\/\/x\.com\/[^/]+\/status\/\d+/.test(url)) continue;
-    const text = clean(x.text);
-    if (text.length < 6) continue;
-    const handle = clean(x.handle, 40);
-    const author = clean(x.author).replace(/\S+@\S+\.\S+/g, '').replace(/^[·\s]+|[·\s]+$/g, '').replace(/\s+/g, ' ').slice(0, 80);
-    if (!author || text === author || text === handle) continue;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    items.push({ id, author, handle, text: text.slice(0, 600), url, at: parseTime(x.timeText, nowMs) });
+  for (const x of out) {
+    if (seen.has(x.id)) continue;
+    seen.add(x.id);
+    items.push(x);
   }
   items.sort((a, b) => b.at - a.at);
   return items.slice(0, 20);
@@ -242,12 +177,13 @@ async function main() {
     console.error('missing ORBIPIN_WEBHOOK_URL or X_STORAGE_STATE');
     process.exit(2);
   }
+  const storage = JSON.parse(STORAGE);
   const nowMs = Date.now();
-  const raw = await scrape();
-  const items = buildItems(raw, nowMs);
-  log('scraped', raw.length, 'raw,', items.length, 'valid items');
+  const j = await fetchTimeline(storage);
+  const items = parseTimeline(j);
+  log('timeline items', items.length, items[0] ? `newest ${new Date(items[0].at).toISOString()}` : '');
   if (!items.length) {
-    console.error('no valid items scraped (login wall or DOM change?)');
+    console.error('no items parsed from timeline (shape changed?)');
     process.exit(1);
   }
   await summarize(items);
