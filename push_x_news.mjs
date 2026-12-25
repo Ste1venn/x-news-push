@@ -60,9 +60,10 @@ async function scrape() {
       userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     });
     const page = await ctx.newPage();
-    await page.goto('https://x.com/home', { waitUntil: 'domcontentloaded', timeout: 60000 });
+    const resp = await page.goto('https://x.com/home', { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForTimeout(6000);
     const url = page.url();
+    log('page', resp ? resp.status() : 0, url, JSON.stringify((await page.title()).slice(0, 60)), 'articles:', await page.evaluate(() => document.querySelectorAll('article').length));
     if (/login|i\/flow/i.test(url)) throw new Error('x_login_required: ' + url);
     await page.evaluate((tabName) => {
       const tab = [...document.querySelectorAll('[role="tab"]')].find((e) => e.innerText.trim() === tabName);
@@ -72,6 +73,11 @@ async function scrape() {
       await page.waitForSelector('article', { timeout: 15000 });
     } catch {}
     await page.waitForTimeout(3000);
+    const postArticles = await page.evaluate(() => document.querySelectorAll('article').length);
+    if (!postArticles) {
+      const body = (await page.evaluate(() => document.body.innerText || '')).replace(/\s+/g, ' ').slice(0, 300);
+      log('no articles after tab click; body:', body);
+    }
     const collect = () =>
       page.evaluate(() => {
         const out = [];
