@@ -1,0 +1,13 @@
+name: probe
+on: workflow_dispatch: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: curl x api endpoints
+        run: |
+          for u in "https://x.com/i/api/1.1/account/settings.json" "https://api.x.com/2/users/me" "https://abs.twimg.com/favicon.ico" "https://api.fxtwitter.com/2/profile/OpenAI"; do
+            echo "--- $u"
+            curl -sS -m 15 -o /tmp/out.txt -w 'HTTP %{http_code} %{size_download}B\n' -A 'Mozilla/5.0' "$u" || true
+            head -c 200 /tmp/out.txt; echo
+          done
