@@ -43,7 +43,7 @@ async function fetchTimeline(storage) {
     try {
       const res = await fetch(req.url, { method: 'POST', headers, body: req.body, redirect: 'manual' });
       const txt = await res.text();
-      if (res.status === 200 && txt.includes('ranked_following')) {
+      if (res.status === 200 && txt.includes('home_timeline_urt')) {
         return JSON.parse(txt);
       }
       // 403 + HTML page = anti-bot/Cloudflare block on this runner IP; transient, next scheduled run recovers.
