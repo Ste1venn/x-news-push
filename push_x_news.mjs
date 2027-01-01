@@ -36,22 +36,29 @@ async function fetchTimeline(storage) {
     cookie,
   };
   let lastErr = '';
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  let blocked = false;
+  const backoff = [3000, 6000, 12000, 24000];
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    blocked = false;
     try {
       const res = await fetch(req.url, { method: 'POST', headers, body: req.body, redirect: 'manual' });
       const txt = await res.text();
       if (res.status === 200 && txt.includes('ranked_following')) {
         return JSON.parse(txt);
       }
+      // 403 + HTML page = anti-bot/Cloudflare block on this runner IP; transient, next scheduled run recovers.
+      blocked = res.status === 403 && /^\s*</.test(txt);
       lastErr = `status ${res.status} len ${txt.length} ${txt.slice(0, 160)}`;
-      log('graphql attempt', attempt, 'failed:', lastErr);
+      log('graphql attempt', attempt, 'failed:', lastErr, blocked ? '(html 403 block)' : '');
     } catch (e) {
       lastErr = String(e).slice(0, 200);
       log('graphql attempt', attempt, 'error:', lastErr);
     }
-    if (attempt < 3) await new Promise((r) => setTimeout(r, 3000));
+    if (attempt < 5) await new Promise((r) => setTimeout(r, backoff[attempt - 1]));
   }
-  throw new Error('graphql failed: ' + lastErr);
+  const err = new Error('graphql failed: ' + lastErr);
+  err.transientBlock = blocked;
+  throw err;
 }
 
 function parseTimeline(j) {
@@ -201,6 +208,10 @@ async function main() {
 }
 
 main().catch((e) => {
+  if (e && e.transientBlock) {
+    console.warn('SKIP transient 403 block from api.x.com; next scheduled run will retry:', String(e.message).slice(0, 200));
+    process.exit(0);
+  }
   console.error('FATAL', String(e && e.stack ? e.stack : e).slice(0, 1000));
   process.exit(1);
 });
