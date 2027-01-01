@@ -147,7 +147,7 @@ async function summarize(items) {
   const cache = loadCache();
   const need = [];
   for (const it of items) {
-    if (cache[it.id]) it.summary = cache[it.id];
+    if (cache[it.id]) it.summary = clean(cache[it.id], 80);
     else if (it.text.length <= 24) {
       it.summary = it.text;
       cache[it.id] = it.summary;
@@ -224,7 +224,7 @@ async function main() {
     FEED_FILE,
     JSON.stringify({
       fetchedAt: nowMs,
-      items: items.map((x) => ({ id: x.id, author: x.author, handle: x.handle, text: x.text, summary: x.summary, url: x.url, at: x.at })),
+      items: items.map((x) => ({ id: x.id, author: clean(x.author, 80), handle: clean(x.handle, 40), text: clean(x.text, 600), summary: clean(x.summary, 80), url: clean(x.url, 200), at: x.at })),
     }),
   );
   log('wrote', FEED_FILE, items.length, 'items');
