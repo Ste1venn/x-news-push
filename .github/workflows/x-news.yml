@@ -4,7 +4,7 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: x-news
@@ -32,3 +32,12 @@ jobs:
           ORBIPIN_WEBHOOK_URL: ${{ secrets.ORBIPIN_WEBHOOK_URL }}
           FIREWORKS_API_KEY: ${{ secrets.FIREWORKS_API_KEY }}
           FIREWORKS_MODEL: accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast
+      - name: Publish feed data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan feed-data
+          git rm -rf --cached .
+          git add -f latest.json
+          git commit -m "feed data"
+          git push -f origin feed-data:data
