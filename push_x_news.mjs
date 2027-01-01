@@ -5,7 +5,7 @@ const FW_KEY = process.env.FIREWORKS_API_KEY || '';
 const FW_MODEL = process.env.FIREWORKS_MODEL || 'accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast';
 const STORAGE = process.env.X_STORAGE_STATE || '';
 const CACHE_FILE = process.env.SUMMARY_CACHE || 'summaries.json';
-const BODY_FILE = process.env.X_GRAPHQL_BODY || new URL('./home_latest_body.json', import.meta.url).pathname;
+const BODY_FILE = process.env.X_GRAPHQL_BODY || new URL('./home_foryou_body.json', import.meta.url).pathname;
 
 const BEARER = 'AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
